@@ -3,23 +3,7 @@
     "step": {
       "user": {
         "title": "Connect Xinelum",
-        "description": "Paste a web address from the Xinelum app. You find it in the app in the Automation tab under Fernstart per Webadresse: switch it on, then touch and hold an address to copy it. Home Assistant talks to the app directly on your local network, without a broker and without any server in between.",
-        "data": {
-          "adresse": "Web address from Xinelum"
-        },
-        "data_description": {
-          "adresse": "For example http://192.168.178.20:47474/xinelum/…/starten. Any of the three addresses works."
-        }
-      },
-      "zeroconf_bestaetigen": {
-        "title": "Xinelum found",
-        "description": "Xinelum is answering at {host}. Paste a web address from the app to finish.",
-        "data": {
-          "adresse": "Web address from Xinelum"
-        },
-        "data_description": {
-          "adresse": "In the Xinelum app in the Automation tab under Fernstart per Webadresse."
-        }
+        "description": "Connect Home Assistant in the Xinelum app and Xinelum shows up here as a device by itself. In the app, set up access under Devices, Home Assistant. This also works when Home Assistant does not run on your home network."
       },
       "reauth_confirm": {
         "title": "Xinelum no longer accepts the key",
@@ -42,13 +26,15 @@
     },
     "abort": {
       "already_configured": "Xinelum is already set up.",
-      "reauth_successful": "The new key is accepted."
+      "reauth_successful": "The new key is accepted.",
+      "in_der_app": "Connect Home Assistant in the Xinelum app and Xinelum shows up here by itself.",
+      "app_daten_unlesbar": "The Xinelum app sent unreadable data. Nothing was created. Please try again in the app."
     }
   },
   "issues": {
     "nicht_freigeschaltet": {
       "title": "Xinelum no longer delivers data",
-      "description": "Xinelum at {adresse} no longer shares the cinema state. Until the purchase „Erweiterte Smarthome-Anbindung“ or Xinelum+ is valid again, all entities stay unavailable. Both are in the Xinelum app under Extensions."
+      "description": "Xinelum ({adresse}) no longer shares the cinema state. Until the purchase „Erweiterte Smarthome-Anbindung“ or Xinelum+ is valid again, all entities stay unavailable. Both are in the Xinelum app under Extensions."
     }
   },
   "entity": {
@@ -108,6 +94,25 @@
           }
         }
       }
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "menue": "Menu",
+      "filmstart": "Movie start",
+      "pause": "Paused",
+      "abspann-1": "Credits phase 1",
+      "abspann-2": "Credits phase 2",
+      "post-credit": "Post credit scene",
+      "filmende": "Movie ended",
+      "dunkel": "Screen dark",
+      "aufwachen": "Cinema wakes up",
+      "kein-bild": "No picture",
+      "format-4-3": "Aspect ratio 4:3",
+      "format-16-9": "Aspect ratio 16:9",
+      "format-1-85": "Aspect ratio 1.85:1",
+      "format-2-0": "Aspect ratio 2:1",
+      "format-21-9": "Aspect ratio 21:9"
     }
   }
 }

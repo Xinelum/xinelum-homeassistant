@@ -1,19 +1,22 @@
 # Xinelum für Home Assistant
 
 Xinelum erkennt am Bild, was im Heimkino gerade passiert: Filmstart, Pause,
-Abspann, Bildformat, Spielzeit. Diese Integration bringt das als Entitäten
-nach Home Assistant, damit Licht, Vorhänge und Leinwand darauf reagieren
-können.
+Abspann, Bildformat, Spielzeit. Mit dieser Integration erscheint Xinelum in
+Home Assistant als **Gerät**, damit Licht, Vorhänge und Leinwand darauf
+reagieren können.
 
-**Sie spricht direkt mit der Xinelum-App im Heimnetz.** Kein MQTT-Broker,
-kein Cloud-Dienst, kein Server dazwischen.
+**Die Xinelum-App meldet selbst.** Du installierst die Integration, verbindest
+Home Assistant in der App, und Xinelum legt sich als Gerät an. Kein Dialog,
+keine Adresse, kein MQTT-Broker. Es ist egal, ob Home Assistant in deinem
+Heimnetz läuft oder auf einem Server.
 
 **[In HACS öffnen](https://my.home-assistant.io/redirect/hacs_repository/?owner=Xinelum&repository=xinelum-homeassistant&category=integration)**
 
 1. Über den Knopf oben in HACS als benutzerdefiniertes Repository hinzufügen
    (Typ *Integration*).
-2. Xinelum in HACS installieren.
-3. Home Assistant neu starten. Xinelum wird im Heimnetz gefunden.
+2. Xinelum in HACS installieren und Home Assistant neu starten.
+3. In der Xinelum-App unter *Geräte, Home Assistant* den Zugang einrichten.
+   Xinelum erscheint danach von selbst unter *Einstellungen, Geräte & Dienste*.
 
 Anleitung mit Bildern: <https://xinelum.app/integration/>
 
@@ -24,19 +27,21 @@ nichts und wird nie etwas kosten.
 
 Ob Xinelum den Kinozustand herausgibt, entscheidet in der Xinelum-App der Kauf
 **„Erweiterte Smarthome-Anbindung“** oder ein aktives **Xinelum+**, beides
-unter *Erweiterungen*. Ohne einen davon antwortet die App zwar, gibt aber
-keinen Zustand heraus, und die Integration sagt das im Klartext, statt einen
+unter *Erweiterungen*. Ohne einen davon meldet die App keinen Kinozustand,
+und Home Assistant sagt unter *Reparaturen* im Klartext, warum, statt einen
 unbekannten Fehler zu melden.
 
 ## Was du brauchst
 
 - Xinelum auf dem Gerät, das dein Kino führt, am besten auf dem Mac. Er
-  rechnet immer. Ein iPhone oder iPad antwortet nur, solange Xinelum dort
+  rechnet immer. Ein iPhone oder iPad meldet nur, solange Xinelum dort
   geöffnet ist.
-- Home Assistant im selben Heimnetz.
+- Home Assistant, im Heimnetz oder auf einem Server. Home Assistant muss die
+  App nie erreichen; die App meldet sich bei Home Assistant.
+- Einen Langzeit-Zugangsschlüssel eines Administrators. Die App führt dich in
+  deinem Profil unter *Sicherheit* dorthin. Nur Administratoren dürfen in Home
+  Assistant Geräte anlegen.
 - Die Erweiterte Smarthome-Anbindung oder Xinelum+.
-- In der App den **Fernstart per Webadresse** (Tab *Automation*). Eine dieser
-  Adressen verbindet Home Assistant mit deinem Kino.
 
 ## Was du bekommst
 
@@ -86,60 +91,91 @@ kommen so nicht von selbst; mit HACS schon.
 
 ## Einrichten
 
-Meist meldet sich Xinelum von selbst: unter *Einstellungen → Geräte & Dienste*
-steht „Xinelum gefunden“. Sonst *Integration hinzufügen → Xinelum*.
+In Home Assistant ist nach dem Neustart nichts zu tun. Verbunden wird in der
+App:
 
-Der Dialog hat **ein Feld**: eine Webadresse aus der App. Öffne in der
-Xinelum-App den Tab *Automation*, schalte *Fernstart per Webadresse* ein,
-halte eine der Adressen gedrückt und kopiere sie. Sie sieht so aus:
+1. *Geräte, Home Assistant* öffnen. Xinelum findet Home Assistant im Heimnetz;
+   läuft es auf einem Server, gibst du seine Adresse ein.
+2. Den Langzeit-Zugangsschlüssel anlegen und in der App auf *Einsetzen*
+   tippen.
+3. Xinelum legt sich in Home Assistant als Gerät an. Unter *Xinelum in Home
+   Assistant* steht danach „Xinelum ist ein Gerät in Home Assistant“.
 
-```
-http://192.168.178.20:47474/xinelum/<schlüssel>/starten
-```
+Dabei übergibt die App eine geheime Kennung für ihren Briefkasten (einen
+Webhook mit 256 Bit Zufall). Sie steht nur im Schlüsselbund der App und im
+Eintrag in Home Assistant, nie in der Diagnose. Wer sie kennt, könnte einen
+falschen Kinozustand einwerfen; schalten kann damit niemand etwas.
 
-Welche der drei Adressen du nimmst, ist egal. Hat Home Assistant Xinelum
-schon gefunden, reicht auch der Schlüssel allein.
+Mit dem Schalter *An Home Assistant melden* auf derselben Seite der App
+pausierst du das Melden. Xinelum meldet sich dann ab, und die Entitäten sind
+nicht verfügbar, bis du wieder einschaltest; dann kommt sofort alles neu.
 
-Gib die Adresse nur Home Assistant. Wer sie kennt, kann dein Kino starten und
-den Kinozustand lesen. Erzeugst du in der App eine neue, fragt Home Assistant
-dich nach ihr.
+Beginnst du in Home Assistant selbst mit *Integration hinzufügen → Xinelum*,
+sagt der Dialog nur, dass du Home Assistant in der App verbinden sollst.
+
+### Der alte Weg mit Webadresse
+
+Wer Xinelum mit 0.1.0 über eine Webadresse aus dem Fernstart eingerichtet hat,
+behält diesen Eintrag; er liest weiter im Heimnetz. Neu einrichten lässt sich
+nur noch der Weg über die App.
 
 ## Wenn es nicht klappt
 
-Der Dialog sagt dir, **welcher** Fall vorliegt:
+Die App sagt auf der Seite von Home Assistant, welcher Fall vorliegt:
 
-| Meldung | Was zu tun ist |
+| In der App | Was zu tun ist |
 |---|---|
-| „Das ist keine Webadresse von Xinelum.“ | Die Adresse noch einmal aus der App kopieren. |
-| „Unter dieser Adresse antwortet nichts.“ | Ist Xinelum auf dem führenden Gerät geöffnet und der Fernstart per Webadresse an? Dasselbe Heimnetz? |
-| „Xinelum antwortet, nimmt diesen Schlüssel aber nicht an.“ | Der Schlüssel wurde in der App erneuert. Neue Adresse kopieren. |
-| „Xinelum läuft auf diesem Gerät, führt das Kino aber gerade nicht.“ | Die Adresse des Geräts nehmen, das das Kino führt, am besten den Mac. |
-| „Xinelum gibt den Kinozustand erst mit dem Kauf …“ | In der Xinelum-App unter *Erweiterungen* die Erweiterte Smarthome-Anbindung oder Xinelum+. Danach im Dialog noch einmal auf *Weiter*. |
-| „Unter dieser Adresse antwortet zwar etwas, aber es ist kein Xinelum.“ | Da läuft ein anderer Dienst auf dem Port. |
+| „Xinelum in Home Assistant installieren“ | Die Integration fehlt. Installieren, Home Assistant neu starten, dann *Erneut prüfen*. |
+| „Xinelum in Home Assistant aktualisieren“ | Es ist noch 0.1.0 installiert. In HACS aktualisieren, neu starten, *Erneut prüfen*. |
+| „Home Assistant lässt Xinelum kein Gerät anlegen“ | Der Schlüssel gehört keinem Administrator. Einen neuen anlegen und einsetzen. |
+| „Xinelum ist in Home Assistant nicht mehr als Gerät da“ | Das Gerät wurde in Home Assistant gelöscht. Mit *neu anlegen* kommt es zurück; ohne deine Zustimmung legt die App es nicht neu an. |
+| „Home Assistant antwortet gerade nicht“ | Xinelum versucht es still weiter, erst nach 15 Sekunden, dann mit wachsendem Abstand. |
 
-Fällt die Freischaltung später weg (Erstattung, Kontowechsel, Xinelum+
-beendet), werden alle Entitäten **nicht verfügbar**, und Home Assistant zeigt
-unter *Reparaturen* den Grund an. Sie bleiben ausdrücklich nicht auf ihrem
-letzten Wert stehen.
+Fällt die Freischaltung weg (Erstattung, Kontowechsel, Xinelum+ beendet),
+werden alle Entitäten **nicht verfügbar**, und Home Assistant zeigt unter
+*Reparaturen* den Grund an. Sie bleiben ausdrücklich nicht auf ihrem letzten
+Wert stehen.
 
 Für alles Weitere: *Einstellungen → Geräte & Dienste → Xinelum → drei Punkte →
-Diagnose herunterladen*. Darin stehen Adresse, ob der Ereignisstrom steht, das
-Abfrageintervall und der vollständige Zustand. Der Schlüssel steht dort
-**nicht** drin.
+Diagnose herunterladen*. Darin stehen der Weg, wann Xinelum sich zuletzt
+gemeldet hat, und der vollständige Zustand. Die Kennung des Briefkastens
+steht dort **nicht** drin.
 
 ## Wie die Daten ankommen
 
-Die App reicht jede Änderung sofort als Ereignisstrom weiter (Server-Sent
-Events): ein Filmstart kommt an, wenn er passiert, nicht beim nächsten Abruf.
-Steht der Strom nicht, fragt die Integration alle zehn Sekunden nach und baut
-ihn im Hintergrund neu auf. Steht er, wird nur noch alle fünf Minuten zur
-Sicherheit nachgefasst. Die App meldet sich alle 25 Sekunden mit einem
-Lebenszeichen; bleibt es aus, gilt die Leitung als tot.
+Die App meldet jede Änderung sofort, jeden Auslöser sofort und alle zwei
+Minuten ein Lebenszeichen. Bleibt es sieben Minuten aus, werden die Entitäten
+nicht verfügbar: Home Assistant behauptet dann keinen laufenden Film mehr.
 
-Der Stand im Strom und der auf Abfrage entstehen an derselben Stelle in der
-App. Beide Wege liefern damit dasselbe.
+Nach einem Neustart von Home Assistant stehen die letzten Werte sofort wieder
+da, solange die App sich in den letzten sieben Minuten gemeldet hat.
+
+Übergibt das Kino an ein anderes Gerät (etwa vom iPhone an den Mac), meldet
+sich das alte ab und das neue an. Eine verspätete Abmeldung des alten Geräts
+wirft das neue nicht hinaus.
 
 ## Automatisieren
+
+Am einfachsten im Automationseditor: *Auslöser hinzufügen → Gerät → Xinelum*
+und dann „Filmstart“, „Pause“, „Abspann Phase 1“ oder einen anderen Auslöser
+wählen. In YAML sieht das so aus:
+
+```yaml
+automation:
+  - alias: "Licht aus beim Filmstart"
+    triggers:
+      - trigger: device
+        domain: xinelum
+        device_id: <die Kennung deines Xinelum-Geräts>
+        type: filmstart
+    actions:
+      - action: light.turn_off
+        target:
+          entity_id: light.kino
+```
+
+Jeder Auslöser kommt außerdem als Ereignis `xinelum_ausloeser` mit `type`
+(dem Schlüssel), `name` und `device_id`. Die Entitäten gehen genauso:
 
 ```yaml
 automation:

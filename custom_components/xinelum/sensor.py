@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
-from .coordinator import XinelumConfigEntry, XinelumKoordinator
+from .coordinator import XinelumBasis, XinelumConfigEntry
 from .entity import XinelumEntity
 from .modelle import XinelumZustand
 
@@ -96,7 +96,7 @@ class XinelumSensor(XinelumEntity, SensorEntity):
     entity_description: XinelumSensorBeschreibung
 
     def __init__(
-        self, koordinator: XinelumKoordinator, beschreibung: XinelumSensorBeschreibung
+        self, koordinator: XinelumBasis, beschreibung: XinelumSensorBeschreibung
     ) -> None:
         super().__init__(koordinator, beschreibung.key)
         self.entity_description = beschreibung

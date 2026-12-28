@@ -4,9 +4,12 @@ Alles, was an mehr als einer Stelle gebraucht wird, steht hier. Insbesondere
 die beiden Sonderwerte der App, an denen die Integration erkennt, dass der
 Sensor gerade gar nichts weiss.
 
-DER WEG ZUR APP (seit 19.10.2026): Home Assistant liest direkt bei der
-Xinelum-App, ueber den Fernstart per Webadresse und mit dessen Schluessel.
-Nur das Geraet, das das Kino gerade fuehrt, antwortet.
+DER HAUPTWEG (seit 0.2.0): die App legt Xinelum als Geraet an und meldet in
+einen Briefkasten (Abschnitt Briefkasten unten).
+
+DER ALTE WEG (0.1.0, bleibt fuer bestehende Eintraege): Home Assistant liest
+direkt bei der Xinelum-App, ueber den Fernstart per Webadresse und mit
+dessen Schluessel. Nur das Geraet, das das Kino gerade fuehrt, antwortet.
 
     GET http://<geraet>:47474/xinelum/<schluessel>/zustand
     GET http://<geraet>:47474/xinelum/<schluessel>/katalog
@@ -94,6 +97,60 @@ AUSLOESER_NOTLISTE: Final = (
 )
 
 _SCHLUESSEL = re.compile(r"^[0-9a-f]{64}$")
+
+# ------------------------------------------------------------------ Briefkasten
+#
+# DER HAUPTWEG SEIT 0.2.0: die Xinelum-App legt das Geraet selbst an, wie die
+# Companion-App von Home Assistant. Sie startet mit ihrem Zugang zu Home
+# Assistant den Einrichtungsdialog ueber die Schnittstelle von Home Assistant,
+# uebergibt eine selbst gewuerfelte, geheime Webhook-Kennung und meldet ab
+# dann in diesen Briefkasten:
+#
+#     POST /api/webhook/<kennung>      {"typ": "zustand" | "ausloeser" |
+#                                       "katalog" | "abmeldung", ...}
+#
+# Home Assistant muss die App dafuer nie erreichen. Es ist egal, ob es im
+# Heimnetz oder auf einem Server laeuft.
+
+CONF_MODUS: Final = "modus"
+# Ein Eintrag, den die App angelegt hat. Ohne `modus` ist es ein Eintrag des
+# alten Weges (abholen im Heimnetz mit einer Webadresse aus der App).
+MODUS_APP: Final = "app"
+CONF_WEBHOOK_ID: Final = "webhook_id"
+CONF_KENNUNG: Final = "kennung"
+CONF_GERAETENAME: Final = "name"
+CONF_APP_VERSION: Final = "version"
+
+# Die Webhook-Kennung ist das Geheimnis des Briefkastens: mindestens 256 Bit
+# Zufall, base64url oder hex. Wer sie kennt, kann Zustaende einwerfen.
+WEBHOOK_FORM: Final = re.compile(r"^[A-Za-z0-9_-]{43,128}$")
+# Die Kennung der App im Haushalt (eine UUID). Sie ist kein Geheimnis und die
+# unique_id des Eintrags: dieselbe App legt Xinelum nur einmal an.
+KENNUNG_FORM: Final = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+GERAETENAME_GRENZE: Final = 64
+VERSION_GRENZE: Final = 32
+
+# Groesste Meldung, die der Briefkasten annimmt. Ein Zustand hat unter 1 KB,
+# ein Katalog wenige KB.
+BRIEFKASTEN_GRENZE: Final = 16 * 1024
+# Hoechstens so viele Ausloeser im Katalog, je Schluessel und Name begrenzt.
+KATALOG_GRENZE: Final = 100
+AUSLOESER_FORM: Final = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
+NAME_GRENZE: Final = 80
+# Die Kennung des meldenden Geraets (fuer die Abmeldung beim Fuehrungswechsel).
+GERAET_FORM: Final = re.compile(r"^[A-Za-z0-9_-]{4,40}$")
+
+# Die App meldet alle zwei Minuten ein Lebenszeichen. Bleiben drei aus,
+# gilt nichts mehr: dann behauptet die Integration keinen laufenden Film.
+LEBENSFRIST: Final = timedelta(minutes=7)
+
+# Ereignis auf dem Bus von Home Assistant bei jedem Ausloeser, mit
+# `device_id`, `type` (dem Schluessel), `name` und `von`. Daran haengen die
+# Geraetetrigger, und man kann es in Automationen als Ereignis waehlen.
+EREIGNIS_AUSLOESER: Final = "xinelum_ausloeser"
+
+# Wo der letzte Stand fuer einen Neustart von Home Assistant liegt.
+SPEICHER_VERSION: Final = 1
 
 
 def instanzkennung(token: str) -> str:

@@ -19,7 +19,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import AUSLOESER_NOTLISTE
-from .coordinator import XinelumConfigEntry, XinelumKoordinator
+from .coordinator import XinelumBasis, XinelumConfigEntry
 from .entity import XinelumEntity
 
 _LOGGER = logging.getLogger(__name__)
@@ -39,7 +39,7 @@ class XinelumAusloeserEreignis(XinelumEntity, EventEntity):
 
     _attr_icon = "mdi:flash"
 
-    def __init__(self, koordinator: XinelumKoordinator) -> None:
+    def __init__(self, koordinator: XinelumBasis) -> None:
         super().__init__(koordinator, "ausloeser")
         # War der Katalog beim Einrichten nicht lesbar, greift die Notliste.
         # Eine leere `event_types`-Liste waere schlimmer als eine unvollstaendige:

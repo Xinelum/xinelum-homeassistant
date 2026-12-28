@@ -17,7 +17,7 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .coordinator import XinelumConfigEntry, XinelumKoordinator
+from .coordinator import XinelumBasis, XinelumConfigEntry
 from .entity import XinelumEntity
 from .modelle import XinelumZustand
 
@@ -75,7 +75,7 @@ class XinelumBinaerSensor(XinelumEntity, BinarySensorEntity):
     entity_description: XinelumBinaerBeschreibung
 
     def __init__(
-        self, koordinator: XinelumKoordinator, beschreibung: XinelumBinaerBeschreibung
+        self, koordinator: XinelumBasis, beschreibung: XinelumBinaerBeschreibung
     ) -> None:
         super().__init__(koordinator, beschreibung.key)
         self.entity_description = beschreibung

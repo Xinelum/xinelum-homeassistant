@@ -1,6 +1,19 @@
 """Der Einrichtungsdialog.
 
-Ein Feld: eine Webadresse, so wie die App sie im Tab Automation unter
+SEIT 0.2.0 LEGT DIE APP XINELUM AN. Die Xinelum-App startet diesen Dialog
+mit ihrem Zugang ueber die Schnittstelle von Home Assistant
+(`POST /api/config/config_entries/flow`, Handler `xinelum`) und schickt im
+Schritt `user` ihre Daten: eine selbst gewuerfelte, geheime Webhook-Kennung,
+ihre Kennung im Haushalt, den Namen und ihre Version. Daraus entsteht ein
+Eintrag mit Briefkasten (briefkasten.py). Dieselbe App nur einmal: die
+unique_id ist ihre Kennung; legt sie neu an, gilt ihr neuer Briefkasten.
+
+Ein Mensch, der „Integration hinzufuegen“ waehlt, sieht kein Feld, nur den
+Satz, dass er Home Assistant in der Xinelum-App verbinden soll. Ein Fund im
+Heimnetz fragt nie mehr ungefragt.
+
+DER ALTE WEG (bis 0.1.0, heute nur noch im Reauth): ein Feld fuer eine
+Webadresse, so wie die App sie im Tab Automation unter
 „Fernstart per Webadresse“ zum Kopieren anbietet
 (http://<geraet>:47474/xinelum/<schluessel>/starten).
 Daraus kommen Adresse, Port und Schluessel; tippen muss niemand etwas.
@@ -41,7 +54,23 @@ from .api import (
     XinelumRuht,
     baue_basis,
 )
-from .const import CONF_ADRESSE, DOMAIN, STANDARD_PORT, instanzkennung, lies_adresse
+from .const import (
+    CONF_ADRESSE,
+    CONF_APP_VERSION,
+    CONF_GERAETENAME,
+    CONF_KENNUNG,
+    CONF_MODUS,
+    CONF_WEBHOOK_ID,
+    DOMAIN,
+    GERAETENAME_GRENZE,
+    KENNUNG_FORM,
+    MODUS_APP,
+    STANDARD_PORT,
+    VERSION_GRENZE,
+    WEBHOOK_FORM,
+    instanzkennung,
+    lies_adresse,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,6 +82,35 @@ FEHLER_NICHT_FREIGESCHALTET = "nicht_freigeschaltet"
 FEHLER_UNBEKANNTE_ANTWORT = "unbekannte_antwort"
 
 SCHEMA_ADRESSE = vol.Schema({vol.Required(CONF_ADRESSE): str})
+# Kein sichtbares Feld. Die App schickt ihre Daten trotzdem in diesem Schritt;
+# `ALLOW_EXTRA` laesst sie durch, geprueft wird in `lies_app_daten`.
+SCHEMA_AUS_DER_APP = vol.Schema({}, extra=vol.ALLOW_EXTRA)
+
+ABBRUCH_IN_DER_APP = "in_der_app"
+ABBRUCH_APP_DATEN_UNLESBAR = "app_daten_unlesbar"
+
+
+def lies_app_daten(eingabe: dict[str, Any]) -> dict[str, Any] | None:
+    """Die Daten der App, streng; unbekannte Felder fallen weg."""
+    webhook_id = eingabe.get(CONF_WEBHOOK_ID)
+    kennung = eingabe.get(CONF_KENNUNG)
+    name = eingabe.get(CONF_GERAETENAME, "Xinelum")
+    version = eingabe.get(CONF_APP_VERSION, "")
+    if not isinstance(webhook_id, str) or not WEBHOOK_FORM.match(webhook_id):
+        return None
+    if not isinstance(kennung, str) or not KENNUNG_FORM.match(kennung):
+        return None
+    if not isinstance(name, str) or not 0 < len(name.strip()) <= GERAETENAME_GRENZE:
+        return None
+    if not isinstance(version, str) or len(version) > VERSION_GRENZE:
+        return None
+    return {
+        CONF_MODUS: MODUS_APP,
+        CONF_WEBHOOK_ID: webhook_id,
+        CONF_KENNUNG: kennung,
+        CONF_GERAETENAME: name.strip(),
+        CONF_APP_VERSION: version,
+    }
 
 
 class XinelumConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -60,11 +118,6 @@ class XinelumConfigFlow(ConfigFlow, domain=DOMAIN):
 
     # 2 seit dem 19.10.2026: Webadresse aus der App statt Adresse und Kennung.
     VERSION = 2
-
-    def __init__(self) -> None:
-        self._entdeckt_host: str | None = None
-        self._entdeckt_port: int = STANDARD_PORT
-        self._entdeckt_kennung: str | None = None
 
     async def _pruefe(self, daten: dict[str, Any]) -> str | None:
         """Baut die Verbindung testweise auf.
@@ -93,41 +146,36 @@ class XinelumConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Eine Webadresse aus der App einfuegen."""
-        fehler: dict[str, str] = {}
-        if user_input is not None:
-            gelesen = lies_adresse(user_input[CONF_ADRESSE])
-            if gelesen is None or gelesen[0] is None or gelesen[1] is None:
-                fehler["base"] = FEHLER_ADRESSE_UNLESBAR
-            else:
-                host, port, token = gelesen
-                # Ein Haushalt nur einmal: die Kennung haengt am Schluessel,
-                # nicht an der Adresse, die sich im Heimnetz aendern darf.
-                await self.async_set_unique_id(instanzkennung(token))
-                self._abort_if_unique_id_configured(
-                    updates={CONF_HOST: host, CONF_PORT: port}
-                )
-                daten = {CONF_HOST: host, CONF_PORT: port, CONF_TOKEN: token}
-                grund = await self._pruefe(daten)
-                if grund is None:
-                    return self.async_create_entry(title="Xinelum", data=daten)
-                fehler["base"] = grund
-
-        return self.async_show_form(
-            step_id="user", data_schema=SCHEMA_ADRESSE, errors=fehler
+        """Von der App gestartet: ihre Daten. Von Hand: nur der Satz."""
+        if user_input is None:
+            return self.async_show_form(step_id="user", data_schema=SCHEMA_AUS_DER_APP)
+        if not user_input:
+            # Ein Mensch hat abgeschickt. Verbunden wird in der App.
+            return self.async_abort(reason=ABBRUCH_IN_DER_APP)
+        daten = lies_app_daten(user_input)
+        if daten is None:
+            return self.async_abort(reason=ABBRUCH_APP_DATEN_UNLESBAR)
+        await self.async_set_unique_id(daten[CONF_KENNUNG])
+        self._abort_if_unique_id_configured(
+            updates={
+                CONF_WEBHOOK_ID: daten[CONF_WEBHOOK_ID],
+                CONF_GERAETENAME: daten[CONF_GERAETENAME],
+                CONF_APP_VERSION: daten[CONF_APP_VERSION],
+            }
         )
+        return self.async_create_entry(title=daten[CONF_GERAETENAME], data=daten)
 
     # ------------------------------------------------------------ Discovery
 
     async def async_step_zeroconf(
         self, discovery_info: ZeroconfServiceInfo
     ) -> ConfigFlowResult:
-        """Xinelum hat sich im Heimnetz gemeldet.
+        """Xinelum hat sich im Heimnetz gemeldet (alter Weg).
 
         Die App meldet sich als `_xinelum-ha._tcp`, solange der Fernstart
         per Webadresse an ist und das Geraet das Kino fuehrt. Im TXT steht `id`,
         die Kennung des Haushalts (aus dem Schluessel gerechnet, ohne ihn zu
-        verraten).
+        verraten). Kennt ein alter Eintrag sie, bekommt er die neue Adresse.
         """
         host = str(discovery_info.ip_address)
         port = discovery_info.port or STANDARD_PORT
@@ -136,44 +184,10 @@ class XinelumConfigFlow(ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id(kennung)
         self._abort_if_unique_id_configured(updates={CONF_HOST: host, CONF_PORT: port})
 
-        self._entdeckt_host = host
-        self._entdeckt_port = port
-        self._entdeckt_kennung = discovery_info.properties.get("id")
-        self.context["title_placeholders"] = {"name": "Xinelum"}
-        return await self.async_step_zeroconf_bestaetigen()
-
-    async def async_step_zeroconf_bestaetigen(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Nur noch der Schluessel; Adresse und Port kommen aus dem Fund."""
-        fehler: dict[str, str] = {}
-        if user_input is not None:
-            gelesen = lies_adresse(user_input[CONF_ADRESSE])
-            if gelesen is None:
-                fehler["base"] = FEHLER_ADRESSE_UNLESBAR
-            elif (
-                self._entdeckt_kennung is not None
-                and instanzkennung(gelesen[2]) != self._entdeckt_kennung
-            ):
-                # Der Schluessel gehoert zu einem anderen Haushalt.
-                fehler["base"] = FEHLER_ABGELEHNT
-            else:
-                daten = {
-                    CONF_HOST: self._entdeckt_host,
-                    CONF_PORT: self._entdeckt_port,
-                    CONF_TOKEN: gelesen[2],
-                }
-                grund = await self._pruefe(daten)
-                if grund is None:
-                    return self.async_create_entry(title="Xinelum", data=daten)
-                fehler["base"] = grund
-
-        return self.async_show_form(
-            step_id="zeroconf_bestaetigen",
-            data_schema=SCHEMA_ADRESSE,
-            errors=fehler,
-            description_placeholders={"host": self._entdeckt_host or ""},
-        )
+        # Seit 0.2.0 legt die App Xinelum an. Ein Fund im Heimnetz merkt nur
+        # die neue Adresse eines alten Eintrags (oben) und fragt nie
+        # ungefragt nach einer Webadresse.
+        return self.async_abort(reason=ABBRUCH_IN_DER_APP)
 
     # --------------------------------------------------------------- Reauth
 

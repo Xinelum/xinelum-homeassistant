@@ -4,7 +4,8 @@ Ein Bildproblem in Xinelum wird zuerst an der Diagnose-Box gelesen und nicht
 am Quelltext; dieselbe Haltung gilt hier. Was fehlt, soll dastehen.
 
 Der Schluessel der Webadresse wird NIE ausgegeben: mit ihm laesst sich das
-Kino starten.
+Kino starten. Ebenso nie die Kennung des Briefkastens: mit ihr liesse sich
+ein falscher Kinozustand einwerfen.
 """
 
 from __future__ import annotations
@@ -16,9 +17,11 @@ from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TOKEN
 from homeassistant.core import HomeAssistant
 
+from .briefkasten import XinelumBriefkasten
+from .const import CONF_APP_VERSION, CONF_KENNUNG, CONF_WEBHOOK_ID
 from .coordinator import XinelumConfigEntry
 
-ZU_SCHWAERZEN = {CONF_TOKEN}
+ZU_SCHWAERZEN = {CONF_TOKEN, CONF_WEBHOOK_ID}
 
 
 async def async_get_config_entry_diagnostics(
@@ -27,17 +30,26 @@ async def async_get_config_entry_diagnostics(
     """Alles, was bei einer Fehlersuche hilft."""
     koordinator = entry.runtime_data
     daten = koordinator.data
-    return {
-        "einrichtung": async_redact_data(
-            {
-                CONF_HOST: entry.data.get(CONF_HOST),
-                CONF_PORT: entry.data.get(CONF_PORT),
-                CONF_TOKEN: entry.data.get(CONF_TOKEN),
-            },
-            ZU_SCHWAERZEN,
-        ),
-        "verbindung": {
-            "adresse": str(koordinator.client.basis),
+    if isinstance(koordinator, XinelumBriefkasten):
+        einrichtung: dict[str, Any] = {
+            CONF_WEBHOOK_ID: entry.data.get(CONF_WEBHOOK_ID),
+            CONF_KENNUNG: entry.data.get(CONF_KENNUNG),
+            CONF_APP_VERSION: entry.data.get(CONF_APP_VERSION),
+        }
+        verbindung: dict[str, Any] = {
+            "weg": "app",
+            "letzte_meldung_vor_s": koordinator.letzte_meldung_vor_s,
+            "gilt": koordinator.last_update_success,
+        }
+    else:
+        einrichtung = {
+            CONF_HOST: entry.data.get(CONF_HOST),
+            CONF_PORT: entry.data.get(CONF_PORT),
+            CONF_TOKEN: entry.data.get(CONF_TOKEN),
+        }
+        verbindung = {
+            "weg": "abholen",
+            "adresse": koordinator.konfigurationsadresse,
             "push_steht": koordinator.push_steht,
             "abfrage_intervall_s": (
                 koordinator.update_interval.total_seconds()
@@ -45,7 +57,10 @@ async def async_get_config_entry_diagnostics(
                 else None
             ),
             "letzter_abruf_erfolgreich": koordinator.last_update_success,
-        },
+        }
+    return {
+        "einrichtung": async_redact_data(einrichtung, ZU_SCHWAERZEN),
+        "verbindung": verbindung,
         "zustand": (
             {
                 **asdict(daten.zustand),

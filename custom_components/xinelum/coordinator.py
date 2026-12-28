@@ -27,6 +27,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -40,6 +41,7 @@ from .api import (
 )
 from .const import (
     DOMAIN,
+    EREIGNIS_AUSLOESER,
     ISSUE_NICHT_FREIGESCHALTET,
     POLL_INTERVALL,
     PUSH_INTERVALL,
@@ -49,7 +51,7 @@ from .push import XinelumTuerklingel
 
 _LOGGER = logging.getLogger(__name__)
 
-type XinelumConfigEntry = ConfigEntry[XinelumKoordinator]
+type XinelumConfigEntry = ConfigEntry[XinelumBasis]
 
 # Nach einem Push wird sofort nachgefasst, mehrere Ereignisse dicht
 # hintereinander aber zu einer Anfrage zusammengezogen. Der Vorgabewert von
@@ -58,7 +60,104 @@ type XinelumConfigEntry = ConfigEntry[XinelumKoordinator]
 ANFRAGE_ABKUEHLUNG = 0.5
 
 
-class XinelumKoordinator(DataUpdateCoordinator[XinelumDaten]):
+class XinelumBasis(DataUpdateCoordinator[XinelumDaten]):
+    """Was beide Wege gemeinsam haben: Ausloeser, Freischaltung, Geraet.
+
+    Der alte Weg holt den Zustand bei der App ab (`XinelumKoordinator`), der
+    Hauptweg bekommt ihn in den Briefkasten (`XinelumBriefkasten`). Die
+    Entitaeten lesen bei beiden denselben `XinelumDaten`-Satz.
+    """
+
+    config_entry: XinelumConfigEntry
+
+    def _basis_init(self, ausloeser_namen: dict[str, str]) -> None:
+        self.ausloeser_namen = ausloeser_namen
+        self._ausloeser_hoerer: list[Callable[[str], None]] = []
+        self._freischaltung_gemeldet = False
+
+    @property
+    def konfigurationsadresse(self) -> str | None:
+        """Wohin „Besuchen“ auf der Geraeteseite fuehrt; None ohne Adresse."""
+        return None
+
+    @property
+    def hinweisadresse(self) -> str:
+        """Was im Reparaturhinweis hinter „Xinelum“ in Klammern steht."""
+        return "App"
+
+    @property
+    def push_steht(self) -> bool:
+        """Sagt, ob gerade wirklich gepusht wird statt abgefragt."""
+        return False
+
+    # ------------------------------------------------------------ Ausloeser
+
+    @callback
+    def hoere_ausloeser(self, hoerer: Callable[[str], None]) -> Callable[[], None]:
+        """Meldet einen Hoerer fuer gefeuerte Ausloeser an."""
+        self._ausloeser_hoerer.append(hoerer)
+
+        @callback
+        def abmelden() -> None:
+            self._ausloeser_hoerer.remove(hoerer)
+
+        return abmelden
+
+    @callback
+    def melde_ausloeser(
+        self, schluessel: str, von: str | None = None, name: str | None = None
+    ) -> None:
+        """Ein gefeuerter Ausloeser: an die Ereignis-Entitaet und auf den Bus.
+
+        Das Ereignis `xinelum_ausloeser` traegt die Kennung des Geraets; daran
+        haengen die Geraetetrigger im Automationseditor (device_trigger.py).
+        """
+        for hoerer in list(self._ausloeser_hoerer):
+            hoerer(schluessel)
+        geraet = dr.async_get(self.hass).async_get_device(
+            identifiers={(DOMAIN, self.config_entry.entry_id)}
+        )
+        self.hass.bus.async_fire(
+            EREIGNIS_AUSLOESER,
+            {
+                "device_id": geraet.id if geraet is not None else None,
+                "type": schluessel,
+                "name": self.ausloeser_namen.get(schluessel) or name or schluessel,
+                "von": von,
+            },
+        )
+
+    # ------------------------------------------------------- Freischaltung
+
+    @callback
+    def _melde_fehlende_freischaltung(self) -> None:
+        if self._freischaltung_gemeldet:
+            return
+        self._freischaltung_gemeldet = True
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            f"{ISSUE_NICHT_FREIGESCHALTET}_{self.config_entry.entry_id}",
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_NICHT_FREIGESCHALTET,
+            translation_placeholders={"adresse": self.hinweisadresse},
+        )
+
+    @callback
+    def _raeume_freischaltungs_hinweis_weg(self) -> None:
+        if not self._freischaltung_gemeldet:
+            return
+        self._freischaltung_gemeldet = False
+        ir.async_delete_issue(
+            self.hass,
+            DOMAIN,
+            f"{ISSUE_NICHT_FREIGESCHALTET}_{self.config_entry.entry_id}",
+        )
+
+
+class XinelumKoordinator(XinelumBasis):
     """Holt den Kinozustand und haelt die Push-Verbindung."""
 
     config_entry: XinelumConfigEntry
@@ -84,10 +183,18 @@ class XinelumKoordinator(DataUpdateCoordinator[XinelumDaten]):
             ),
         )
         self.client = client
-        self.ausloeser_namen = ausloeser_namen
-        self._ausloeser_hoerer: list[Callable[[str], None]] = []
+        self._basis_init(ausloeser_namen)
         self._tuerklingel: XinelumTuerklingel | None = None
-        self._freischaltung_gemeldet = False
+
+    @property
+    def konfigurationsadresse(self) -> str | None:
+        """Die Adresse der App im Heimnetz."""
+        return str(self.client.basis)
+
+    @property
+    def hinweisadresse(self) -> str:
+        """Die Adresse der App im Heimnetz."""
+        return str(self.client.basis)
 
     @property
     def push_steht(self) -> bool:
@@ -145,25 +252,6 @@ class XinelumKoordinator(DataUpdateCoordinator[XinelumDaten]):
         """Die Tuerklingel hat sich verbunden oder getrennt."""
         self._setze_intervall(verbunden)
 
-    # ------------------------------------------------------------ Ausloeser
-
-    @callback
-    def hoere_ausloeser(self, hoerer: Callable[[str], None]) -> Callable[[], None]:
-        """Meldet einen Hoerer fuer gefeuerte Ausloeser an."""
-        self._ausloeser_hoerer.append(hoerer)
-
-        @callback
-        def abmelden() -> None:
-            self._ausloeser_hoerer.remove(hoerer)
-
-        return abmelden
-
-    @callback
-    def melde_ausloeser(self, schluessel: str) -> None:
-        """Reicht einen gefeuerten Ausloeser an die Ereignis-Entitaet weiter."""
-        for hoerer in list(self._ausloeser_hoerer):
-            hoerer(schluessel)
-
     # --------------------------------------------------------------- Daten
 
     async def _async_update_data(self) -> XinelumDaten:
@@ -188,30 +276,3 @@ class XinelumKoordinator(DataUpdateCoordinator[XinelumDaten]):
 
         self._raeume_freischaltungs_hinweis_weg()
         return XinelumDaten(zustand=zustand, freigeschaltet=True)
-
-    @callback
-    def _melde_fehlende_freischaltung(self) -> None:
-        if self._freischaltung_gemeldet:
-            return
-        self._freischaltung_gemeldet = True
-        ir.async_create_issue(
-            self.hass,
-            DOMAIN,
-            f"{ISSUE_NICHT_FREIGESCHALTET}_{self.config_entry.entry_id}",
-            is_fixable=False,
-            is_persistent=False,
-            severity=ir.IssueSeverity.WARNING,
-            translation_key=ISSUE_NICHT_FREIGESCHALTET,
-            translation_placeholders={"adresse": str(self.client.basis)},
-        )
-
-    @callback
-    def _raeume_freischaltungs_hinweis_weg(self) -> None:
-        if not self._freischaltung_gemeldet:
-            return
-        self._freischaltung_gemeldet = False
-        ir.async_delete_issue(
-            self.hass,
-            DOMAIN,
-            f"{ISSUE_NICHT_FREIGESCHALTET}_{self.config_entry.entry_id}",
-        )

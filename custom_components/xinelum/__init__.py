@@ -1,9 +1,15 @@
 """Xinelum fuer Home Assistant.
 
 Xinelum erkennt am Bild, was im Heimkino gerade passiert - Filmstart, Pause,
-Abspann, Bildformat - und meldet es hier als Entitaeten. Die Integration
-spricht direkt mit der Xinelum-App im Heimnetz, ueber den Fernstart
-per Webadresse: kein MQTT-Broker, kein Server dazwischen.
+Abspann, Bildformat - und meldet es hier als Entitaeten.
+
+Zwei Wege, ein Geraet:
+
+    Briefkasten (Hauptweg seit 0.2.0)  Die Xinelum-App legt Xinelum selbst
+        als Geraet an und meldet in einen geheimen Webhook. Home Assistant
+        muss die App nie erreichen, es darf auch auf einem Server laufen.
+    Abholen (alter Weg, bleibt fuer bestehende Eintraege)  Home Assistant
+        liest im Heimnetz bei der App, ueber den Fernstart per Webadresse.
 
 Die Integration selbst ist frei. Ob die App ihre Daten herausgibt,
 entscheidet der Kauf „Erweiterte Smarthome-Anbindung“ (oder ein aktives
@@ -14,7 +20,10 @@ Klartext, statt einen unbekannten Fehler zu melden.
 from __future__ import annotations
 
 import logging
+from functools import partial
 
+from aiohttp.hdrs import METH_POST
+from homeassistant.components import webhook
 from homeassistant.const import CONF_HOST, CONF_PORT, CONF_TOKEN, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -26,7 +35,14 @@ from .api import (
     XinelumFehler,
     baue_basis,
 )
-from .const import LESEWEG_EREIGNISSE
+from .briefkasten import XinelumBriefkasten
+from .const import (
+    CONF_MODUS,
+    CONF_WEBHOOK_ID,
+    DOMAIN,
+    LESEWEG_EREIGNISSE,
+    MODUS_APP,
+)
 from .coordinator import XinelumConfigEntry, XinelumKoordinator
 from .push import XinelumTuerklingel
 
@@ -57,6 +73,8 @@ async def async_migrate_entry(hass: HomeAssistant, entry: XinelumConfigEntry) ->
 
 async def async_setup_entry(hass: HomeAssistant, entry: XinelumConfigEntry) -> bool:
     """Richtet Xinelum ein."""
+    if entry.data.get(CONF_MODUS) == MODUS_APP:
+        return await _richte_briefkasten_ein(hass, entry)
     sitzung = async_get_clientsession(hass)
     client = XinelumClient(
         sitzung,
@@ -99,6 +117,42 @@ async def async_setup_entry(hass: HomeAssistant, entry: XinelumConfigEntry) -> b
     return True
 
 
+async def _richte_briefkasten_ein(
+    hass: HomeAssistant, entry: XinelumConfigEntry
+) -> bool:
+    """Der Hauptweg: der Briefkasten fuer die App.
+
+    `local_only=False`, weil die App von aussen meldet, wenn Home Assistant
+    auf einem Server laeuft. Nur POST. Die Kennung ist das Geheimnis; sie
+    steht nur im Eintrag und nie in einer Meldung.
+    """
+    koordinator = XinelumBriefkasten(hass, entry)
+    await koordinator.lade()
+    entry.runtime_data = koordinator
+    await hass.config_entries.async_forward_entry_setups(entry, PLATTFORMEN)
+    kennung = entry.data[CONF_WEBHOOK_ID]
+    webhook.async_register(
+        hass,
+        DOMAIN,
+        entry.title,
+        kennung,
+        koordinator.bei_post,
+        local_only=False,
+        allowed_methods=[METH_POST],
+    )
+    entry.async_on_unload(partial(webhook.async_unregister, hass, kennung))
+    return True
+
+
 async def async_unload_entry(hass: HomeAssistant, entry: XinelumConfigEntry) -> bool:
     """Raeumt die Plattformen ab; der Strom endet mit dem Eintrag."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATTFORMEN)
+    entladen = await hass.config_entries.async_unload_platforms(entry, PLATTFORMEN)
+    if entladen and isinstance(entry.runtime_data, XinelumBriefkasten):
+        await entry.runtime_data.schliesse()
+    return entladen
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: XinelumConfigEntry) -> None:
+    """Ein geloeschter App-Eintrag nimmt seinen gemerkten Stand mit."""
+    if entry.data.get(CONF_MODUS) == MODUS_APP:
+        await XinelumBriefkasten(hass, entry).entferne()

@@ -38,16 +38,16 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .coordinator import XinelumKoordinator
+from .coordinator import XinelumBasis
 from .modelle import XinelumZustand
 
 
-class XinelumEntity(CoordinatorEntity[XinelumKoordinator]):
+class XinelumEntity(CoordinatorEntity[XinelumBasis]):
     """Basis aller Entitaeten dieser Integration."""
 
     _attr_has_entity_name = True
 
-    def __init__(self, koordinator: XinelumKoordinator, kennung: str) -> None:
+    def __init__(self, koordinator: XinelumBasis, kennung: str) -> None:
         super().__init__(koordinator)
         self.kennung = kennung
         eintrag = koordinator.config_entry
@@ -61,7 +61,7 @@ class XinelumEntity(CoordinatorEntity[XinelumKoordinator]):
             name="Xinelum",
             manufacturer="Xinelum",
             model="Heimkino-Steuerung",
-            configuration_url=str(koordinator.client.basis),
+            configuration_url=koordinator.konfigurationsadresse,
         )
 
     @property
